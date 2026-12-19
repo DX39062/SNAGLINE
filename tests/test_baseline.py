@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import statistics
 import tempfile
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -45,6 +47,44 @@ def test_tool_baseline_statistics():
     assert tb.error_rate == 0.25
     assert tb.min_latency == 90.0
     assert tb.max_latency == 110.0
+
+
+@pytest.mark.parametrize(
+    "samples",
+    [
+        (1e9 + 1, 1e9 + 2, 1e9 + 3),
+        (1e200, 2e200),
+        (1e308, 1e308),
+    ],
+)
+def test_large_latency_moments_survive_round_trip(samples: tuple[float, ...]) -> None:
+    tool = ToolBaseline(tool_name="search")
+    for latency in samples:
+        tool.add(latency, error=False)
+
+    # Python 3.10's float stdev overflows when the variance exceeds float range.
+    def check_moments(baseline: ToolBaseline, values: tuple[float, ...]) -> None:
+        expected = statistics.stdev(Decimal(str(x)) for x in values)
+        assert baseline.mean_latency == pytest.approx(statistics.mean(values))
+        assert baseline.std_latency == pytest.approx(float(expected))
+
+    check_moments(tool, samples)
+
+    profile = json.loads(json.dumps(tool.to_dict(), allow_nan=False))
+    loaded = ToolBaseline.from_dict(profile)
+    assert loaded.to_dict() == profile
+    loaded.add(samples[0], error=False)
+    check_moments(loaded, (*samples, samples[0]))
+
+
+def test_legacy_profile_restores_spread_without_squaring_the_mean() -> None:
+    tool = ToolBaseline.from_dict(
+        {"count": 2, "mean_latency": 1.5e200, "std_latency": 2.0},
+        name="search",
+    )
+    assert tool.std_latency == 2.0
+    tool.add(1.5e200, error=False)
+    assert tool.std_latency == pytest.approx(2.0**0.5)
 
 
 def test_fit_baseline_aggregates_per_tool(tmp_path):

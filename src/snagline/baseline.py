@@ -158,11 +158,26 @@ class ToolBaseline:
     error_count: int = 0
     min_latency: float | None = None
     max_latency: float | None = None
+    _moments: tuple[float, float] | None = field(default=None, init=False, repr=False)
 
     def add(self, latency_ms: float | None, error: bool) -> None:
         self.count += 1
         if latency_ms is not None and _usable_latency(latency_ms):
-            self.latency_count += 1
+            n = self.latency_count + 1
+            mean = self.mean_latency
+            delta = latency_ms - mean
+            # Welford's update divided by n - 1. Keep the sample deviation
+            # itself since squaring a finite delta can overflow even when
+            # both moments are representable.
+            std = 0.0
+            if n > 1:
+                std = math.hypot(
+                    self.std_latency * math.sqrt((n - 2) / (n - 1)),
+                    delta / math.sqrt(n),
+                )
+            self._moments = mean + delta / n, std
+            self.latency_count = n
+            # Retain the public totals for callers using the original fields.
             self.latency_sum += latency_ms
             self.latency_sum_sq += latency_ms * latency_ms
             if self.min_latency is None or latency_ms < self.min_latency:
@@ -174,13 +189,18 @@ class ToolBaseline:
 
     @property
     def mean_latency(self) -> float:
+        if self._moments is not None:
+            return self._moments[0]
         return self.latency_sum / self.latency_count if self.latency_count else 0.0
 
     @property
     def std_latency(self) -> float:
         if self.latency_count < 2:
             return 0.0
-        var = (self.latency_sum_sq - self.latency_sum**2 / self.latency_count) / (
+        if self._moments is not None:
+            return self._moments[1]
+        # Legacy instances constructed directly from the public totals.
+        var = (self.latency_sum_sq - self.latency_sum * self.mean_latency) / (
             self.latency_count - 1
         )
         return max(0.0, var) ** 0.5
@@ -246,12 +266,13 @@ class ToolBaseline:
         # definition. Validate here rather than in every consumer; the live
         # fit path already rejects these at add_event (issues #350/#438).
         mean, std = _validate_moments(mean, std)
-        tb.latency_sum = mean * tb.latency_count
-        tb.latency_sum_sq = (
-            std**2 * max(1, tb.latency_count - 1) + tb.latency_sum**2 / tb.latency_count
-            if tb.latency_count
-            else 0.0
-        )
+        if tb.latency_count:
+            tb._moments = mean, std if tb.latency_count > 1 else 0.0
+            tb.latency_sum = mean * tb.latency_count
+            tb.latency_sum_sq = (
+                tb.std_latency * tb.std_latency * (tb.latency_count - 1)
+                + mean * tb.latency_sum
+            )
         tb.error_count = _validate_count(
             data.get("error_count", 0),
             "error_count",
