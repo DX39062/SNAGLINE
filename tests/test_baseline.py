@@ -77,6 +77,28 @@ def test_large_latency_moments_survive_round_trip(samples: tuple[float, ...]) ->
     check_moments(loaded, (*samples, samples[0]))
 
 
+@pytest.mark.parametrize("reload", [False, True])
+def test_adjacent_floats_keep_small_updates_to_the_mean(reload: bool) -> None:
+    low = 1e16
+    high = low + 2.0  # next representable float
+    tool = ToolBaseline(tool_name="search")
+    tool.add(low, error=False)
+    tool.add(high, error=False)
+    if reload:
+        tool = ToolBaseline.from_dict(json.loads(json.dumps(tool.to_dict())))
+    for _ in range(98):
+        tool.add(high, error=False)
+    assert tool.mean_latency == high
+    assert tool.std_latency == pytest.approx(0.2)
+
+
+@pytest.mark.parametrize("residual", [float("nan"), float("inf"), "bad", 1.0, True])
+def test_invalid_mean_residual_is_rejected(residual: object) -> None:
+    data = {"count": 2, "mean_latency": 1.0, "mean_latency_residual": residual}
+    with pytest.raises(ValueError, match="mean_latency_residual"):
+        ToolBaseline.from_dict(data, name="search")
+
+
 def test_legacy_profile_restores_spread_without_squaring_the_mean() -> None:
     tool = ToolBaseline.from_dict(
         {"count": 2, "mean_latency": 1.5e200, "std_latency": 2.0},
