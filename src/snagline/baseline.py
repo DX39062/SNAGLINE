@@ -187,7 +187,7 @@ class ToolBaseline:
             self.latency_count = n
             # Retain the public totals for callers using the original fields.
             self.latency_sum += latency_ms
-            self.latency_sum_sq += latency_ms * latency_ms
+            self.latency_sum_sq += float(latency_ms) * latency_ms
             if self.min_latency is None or latency_ms < self.min_latency:
                 self.min_latency = latency_ms
             if self.max_latency is None or latency_ms > self.max_latency:

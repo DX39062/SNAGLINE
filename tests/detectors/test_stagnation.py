@@ -254,6 +254,14 @@ def test_invalid_constructor_arguments_raise():
         StagnationDetector(patience=0)
 
 
+@pytest.mark.parametrize(
+    "patience", [True, False, 1.5, 2.0, "2", float("nan"), float("inf")]
+)
+def test_explicit_patience_rejects_non_integer_values(patience: Any) -> None:
+    with pytest.raises(ValueError, match="patience must be an integer"):
+        StagnationDetector(patience=patience)
+
+
 # --- Validation contract (issue #132) ----------------------------------------
 
 
@@ -452,6 +460,34 @@ def test_stagnation_detector_rejects_bad_min_novelty(bad_novelty: Any) -> None:
 def test_stagnation_detector_rejects_bad_window_size(bad_window: Any) -> None:
     with pytest.raises(ValueError, match=r"window_size must be an integer"):
         StagnationDetector(window_size=bad_window)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_patience", [True, False, 1.5, "2"])
+def test_stagnation_detector_rejects_bad_patience(bad_patience: Any) -> None:
+    with pytest.raises(ValueError, match=r"patience must be an integer"):
+        StagnationDetector(patience=bad_patience)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("bad_patience", [True, False, 1.5, 2.0, "2", 0, -1])
+def test_stagnation_detector_rejects_bad_config_patience(
+    bad_patience: Any,
+) -> None:
+    """Config-sourced patience is validated too, not only the explicit kwarg."""
+    cfg = Config()
+    cfg.stagnation_patience = bad_patience  # type: ignore[assignment]
+    with pytest.raises(ValueError, match=r"patience must be an integer >= 1"):
+        StagnationDetector(config=cfg)
+
+
+def test_stagnation_detector_rejects_fractional_config_patience() -> None:
+    """Config(stagnation_patience=1.5) passes Config's bare >= 1 range check,
+    so the detector itself must reject the fractional effective value: a
+    float patience never equals the integer stale_windows counter.
+    """
+    cfg = Config(stagnation_patience=1.5)  # type: ignore[arg-type]
+    assert cfg.stagnation_patience == 1.5
+    with pytest.raises(ValueError, match=r"patience must be an integer >= 1"):
+        StagnationDetector(config=cfg)
 
 
 def test_stagnation_detector_accepts_valid_knobs() -> None:
