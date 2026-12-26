@@ -67,7 +67,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from snagline.events import StepEvent, make_signature
+from snagline.events import StepEvent, _validate_episode_id, make_signature
 
 
 def _to_dict(obj: Any) -> dict[str, Any]:
@@ -215,6 +215,7 @@ class _CrewAIStepCallback:
         clock: Callable[[], float] | None = None,
         side_effect_tools: set[str] | list[str] | tuple[str, ...] | None = None,
     ) -> None:
+        _validate_episode_id(episode_id)
         self._monitor = monitor
         self._episode_id = episode_id
         self._agent_name = agent_name
